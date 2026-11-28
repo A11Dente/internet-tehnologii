@@ -1,0 +1,62 @@
+name: Tetris CI Pipeline
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+
+jobs:
+  style-check:
+    name: Проверка стиля (Flake8)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Скачивание кода из репозитория
+        uses: actions/checkout@v4
+
+      - name: Установка Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Установка flake8
+        run: pip install flake8
+
+      - name: Запуск проверки стиля
+        run: flake8 . --max-line-length=130
+
+  linter-check:
+    name: Анализатор кода (Pylint)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Скачивание кода из репозитория
+        uses: actions/checkout@v4
+
+      - name: Установка Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Установка pylint
+        run: pip install pylint
+
+      - name: Запуск статического анализа
+        run: pylint tetriss.py --disable=C0114,C0115,C0116,W1203 --max-line-length=130
+
+  run-tests:
+    name: Запуск тестов (Pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Скачивание кода из репозитория
+        uses: actions/checkout@v4
+
+      - name: Установка Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Установка pytest
+        run: pip install pytest
+
+      - name: Выполнение тестов
+        run: pytest

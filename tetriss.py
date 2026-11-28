@@ -82,10 +82,10 @@ class Tetris:
             self.piece_y += dy
             logger.debug(f"Фигура сдвинута на dx={dx}, dy={dy}. Новая позиция: ({self.piece_x}, {self.piece_y}).")
             return True
-        else:
-            if dx != 0:
-                logger.warning(f"Попытка выхода за границы или столкновения при сдвиге по X ({dx}).")
-            return False
+
+        if dx != 0:
+            logger.warning(f"Попытка выхода за границы или столкновения при сдвиге по X ({dx}).")
+        return False
 
     def rotate(self):
         # Поворот матрицы фигуры на 90 градусов по часовой стрелке

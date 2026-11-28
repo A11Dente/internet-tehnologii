@@ -1,62 +1,75 @@
-name: Tetris CI Pipeline
+name: CI Pipeline (Tetris + TaskFlow API)
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches: ["main", "master"]
   pull_request:
-    branches: [ "main", "master" ]
+    branches: ["main", "master"]
 
 jobs:
+  # 1. Проверка стиля кода (Flake8 + Ruff format)
   style-check:
-    name: Проверка стиля (Flake8)
+    name: 1. Проверка стиля (Flake8 + Ruff format)
     runs-on: ubuntu-latest
     steps:
-      - name: Скачивание кода из репозитория
+      - name: Скачивание кода
         uses: actions/checkout@v4
 
       - name: Установка Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
-      - name: Установка flake8
-        run: pip install flake8
+      - name: Установка линтеров стиля
+        run: pip install flake8 ruff
 
-      - name: Запуск проверки стиля
-        run: flake8 . --max-line-length=130
+      - name: Проверка стиля Tetris
+        run: flake8 tetris --max-line-length=130
 
+      - name: Проверка стиля TaskFlow API
+        run: ruff format --check app alembic tests
+
+  # 2. Статический анализ кода (Pylint + Ruff check)
   linter-check:
-    name: Анализатор кода (Pylint)
+    name: 2. Статический анализ (Pylint + Ruff check)
     runs-on: ubuntu-latest
     steps:
-      - name: Скачивание кода из репозитория
+      - name: Скачивание кода
         uses: actions/checkout@v4
 
       - name: Установка Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
-      - name: Установка pylint
-        run: pip install pylint
+      - name: Установка анализаторов
+        run: pip install pylint ruff
 
-      - name: Запуск статического анализа
-        run: pylint tetriss.py --disable=C0114,C0115,C0116,W1203 --max-line-length=130
+      - name: Анализ Tetris
+        run: pylint tetris/tetriss.py --disable=C0114,C0115,C0116,W1203 --max-line-length=130
 
+      - name: Анализ TaskFlow API
+        run: ruff check app alembic tests
+
+  # 3. Запуск тестов для обоих проектов (Pytest)
   run-tests:
-    name: Запуск тестов (Pytest)
+    name: 3. Запуск тестов (Pytest)
     runs-on: ubuntu-latest
     steps:
-      - name: Скачивание кода из репозитория
+      - name: Скачивание кода
         uses: actions/checkout@v4
 
       - name: Установка Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
-      - name: Установка pytest
-        run: pip install pytest
+      - name: Установка зависимостей
+        run: pip install -r requirements-dev.txt
 
-      - name: Выполнение тестов
+      - name: Тесты Tetris
         run: pytest
+        working-directory: tetris
+
+      - name: Тесты TaskFlow API
+        run: pytest tests -v

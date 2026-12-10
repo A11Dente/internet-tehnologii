@@ -1,47 +1,57 @@
-from fastapi import APIRouter, Depends, status
-from sqlalchemy import select
+"""CRUD проектов."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
-from app import models, schemas
-from app.database import get_db
-from app.routers.utils import commit_or_409, get_object_or_404
+from app.deps import get_db, page_query
+from app.schemas.common import Page
+from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
+from app.services import projects as project_service
 
-router = APIRouter()
-
-
-@router.get("", response_model=list[schemas.ProjectRead])
-def list_projects(db: Session = Depends(get_db)):
-    return db.scalars(select(models.Project).order_by(models.Project.id)).all()
+router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-@router.get("/{project_id}", response_model=schemas.ProjectRead)
-def get_project(project_id: int, db: Session = Depends(get_db)):
-    return get_object_or_404(db, models.Project, project_id, "Project")
+@router.post("", response_model=ProjectRead, status_code=201)
+def create_project(payload: ProjectCreate, session: Session = Depends(get_db)) -> ProjectRead:
+    return ProjectRead.model_validate(project_service.create_project(session, payload))
 
 
-@router.post("", response_model=schemas.ProjectRead, status_code=status.HTTP_201_CREATED)
-def create_project(payload: schemas.ProjectCreate, db: Session = Depends(get_db)):
-    project = models.Project(**payload.model_dump())
-    db.add(project)
-    commit_or_409(db)
-    db.refresh(project)
-    return project
+@router.get("", response_model=Page[ProjectRead])
+def list_projects(
+    session: Session = Depends(get_db),
+    pager: tuple[int, int] = Depends(page_query),
+    owner_id: int | None = Query(default=None, ge=1),
+    q: str | None = Query(default=None, max_length=120),
+) -> Page[ProjectRead]:
+    page, page_size = pager
+    rows, total = project_service.list_projects(
+        session, page=page, page_size=page_size, owner_id=owner_id, q=q
+    )
+    return Page(
+        items=[ProjectRead.model_validate(row) for row in rows],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
 
 
-@router.patch("/{project_id}", response_model=schemas.ProjectRead)
+@router.get("/{project_id}", response_model=ProjectRead)
+def get_project(project_id: int, session: Session = Depends(get_db)) -> ProjectRead:
+    return ProjectRead.model_validate(project_service.get_project(session, project_id))
+
+
+@router.patch("/{project_id}", response_model=ProjectRead)
 def update_project(
-    project_id: int, payload: schemas.ProjectUpdate, db: Session = Depends(get_db)
-):
-    project = get_object_or_404(db, models.Project, project_id, "Project")
-    for field, value in payload.model_dump(exclude_unset=True).items():
-        setattr(project, field, value)
-    commit_or_409(db)
-    db.refresh(project)
-    return project
+    project_id: int,
+    payload: ProjectUpdate,
+    session: Session = Depends(get_db),
+) -> ProjectRead:
+    return ProjectRead.model_validate(project_service.update_project(session, project_id, payload))
 
 
-@router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_project(project_id: int, db: Session = Depends(get_db)) -> None:
-    project = get_object_or_404(db, models.Project, project_id, "Project")
-    db.delete(project)
-    commit_or_409(db)
+@router.delete("/{project_id}", status_code=204, response_class=Response)
+def delete_project(project_id: int, session: Session = Depends(get_db)) -> Response:
+    project_service.delete_project(session, project_id)
+    return Response(status_code=204)

@@ -1,45 +1,54 @@
-from fastapi import APIRouter, Depends, status
-from sqlalchemy import select
+"""CRUD меток."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
-from app import models, schemas
-from app.database import get_db
-from app.routers.utils import commit_or_409, get_object_or_404
+from app.deps import get_db, page_query
+from app.schemas.common import Page
+from app.schemas.label import LabelCreate, LabelRead, LabelUpdate
+from app.services import labels as label_service
 
-router = APIRouter()
-
-
-@router.get("", response_model=list[schemas.LabelRead])
-def list_labels(db: Session = Depends(get_db)):
-    return db.scalars(select(models.Label).order_by(models.Label.id)).all()
+router = APIRouter(prefix="/labels", tags=["labels"])
 
 
-@router.get("/{label_id}", response_model=schemas.LabelRead)
-def get_label(label_id: int, db: Session = Depends(get_db)):
-    return get_object_or_404(db, models.Label, label_id, "Label")
+@router.post("", response_model=LabelRead, status_code=201)
+def create_label(payload: LabelCreate, session: Session = Depends(get_db)) -> LabelRead:
+    return LabelRead.model_validate(label_service.create_label(session, payload))
 
 
-@router.post("", response_model=schemas.LabelRead, status_code=status.HTTP_201_CREATED)
-def create_label(payload: schemas.LabelCreate, db: Session = Depends(get_db)):
-    label = models.Label(**payload.model_dump())
-    db.add(label)
-    commit_or_409(db)
-    db.refresh(label)
-    return label
+@router.get("", response_model=Page[LabelRead])
+def list_labels(
+    session: Session = Depends(get_db),
+    pager: tuple[int, int] = Depends(page_query),
+    q: str | None = Query(default=None, max_length=40),
+) -> Page[LabelRead]:
+    page, page_size = pager
+    rows, total = label_service.list_labels(session, page=page, page_size=page_size, q=q)
+    return Page(
+        items=[LabelRead.model_validate(row) for row in rows],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
 
 
-@router.patch("/{label_id}", response_model=schemas.LabelRead)
-def update_label(label_id: int, payload: schemas.LabelUpdate, db: Session = Depends(get_db)):
-    label = get_object_or_404(db, models.Label, label_id, "Label")
-    for field, value in payload.model_dump(exclude_unset=True).items():
-        setattr(label, field, value)
-    commit_or_409(db)
-    db.refresh(label)
-    return label
+@router.get("/{label_id}", response_model=LabelRead)
+def get_label(label_id: int, session: Session = Depends(get_db)) -> LabelRead:
+    return LabelRead.model_validate(label_service.get_label(session, label_id))
 
 
-@router.delete("/{label_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_label(label_id: int, db: Session = Depends(get_db)) -> None:
-    label = get_object_or_404(db, models.Label, label_id, "Label")
-    db.delete(label)
-    commit_or_409(db)
+@router.patch("/{label_id}", response_model=LabelRead)
+def update_label(
+    label_id: int,
+    payload: LabelUpdate,
+    session: Session = Depends(get_db),
+) -> LabelRead:
+    return LabelRead.model_validate(label_service.update_label(session, label_id, payload))
+
+
+@router.delete("/{label_id}", status_code=204, response_class=Response)
+def delete_label(label_id: int, session: Session = Depends(get_db)) -> Response:
+    label_service.delete_label(session, label_id)
+    return Response(status_code=204)

@@ -1,50 +1,61 @@
-from fastapi import APIRouter, Depends, status
-from sqlalchemy import select
+"""CRUD комментариев."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
-from app import models, schemas
-from app.database import get_db
-from app.routers.utils import commit_or_409, get_object_or_404
+from app.deps import get_db, page_query
+from app.schemas.comment import CommentCreate, CommentRead, CommentUpdate
+from app.schemas.common import Page
+from app.services import comments as comment_service
 
-router = APIRouter()
-
-
-@router.get("", response_model=list[schemas.CommentRead])
-def list_comments(task_id: int | None = None, db: Session = Depends(get_db)):
-    stmt = select(models.Comment)
-    if task_id is not None:
-        stmt = stmt.where(models.Comment.task_id == task_id)
-    return db.scalars(stmt.order_by(models.Comment.id)).all()
+router = APIRouter(prefix="/comments", tags=["comments"])
 
 
-@router.get("/{comment_id}", response_model=schemas.CommentRead)
-def get_comment(comment_id: int, db: Session = Depends(get_db)):
-    return get_object_or_404(db, models.Comment, comment_id, "Comment")
+@router.post("", response_model=CommentRead, status_code=201)
+def create_comment(payload: CommentCreate, session: Session = Depends(get_db)) -> CommentRead:
+    return CommentRead.model_validate(comment_service.create_comment(session, payload))
 
 
-@router.post("", response_model=schemas.CommentRead, status_code=status.HTTP_201_CREATED)
-def create_comment(payload: schemas.CommentCreate, db: Session = Depends(get_db)):
-    comment = models.Comment(**payload.model_dump())
-    db.add(comment)
-    commit_or_409(db)
-    db.refresh(comment)
-    return comment
+@router.get("", response_model=Page[CommentRead])
+def list_comments(
+    session: Session = Depends(get_db),
+    pager: tuple[int, int] = Depends(page_query),
+    task_id: int | None = Query(default=None, ge=1),
+    author_id: int | None = Query(default=None, ge=1),
+) -> Page[CommentRead]:
+    page, page_size = pager
+    rows, total = comment_service.list_comments(
+        session,
+        page=page,
+        page_size=page_size,
+        task_id=task_id,
+        author_id=author_id,
+    )
+    return Page(
+        items=[CommentRead.model_validate(row) for row in rows],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
 
 
-@router.patch("/{comment_id}", response_model=schemas.CommentRead)
+@router.get("/{comment_id}", response_model=CommentRead)
+def get_comment(comment_id: int, session: Session = Depends(get_db)) -> CommentRead:
+    return CommentRead.model_validate(comment_service.get_comment(session, comment_id))
+
+
+@router.patch("/{comment_id}", response_model=CommentRead)
 def update_comment(
-    comment_id: int, payload: schemas.CommentUpdate, db: Session = Depends(get_db)
-):
-    comment = get_object_or_404(db, models.Comment, comment_id, "Comment")
-    for field, value in payload.model_dump(exclude_unset=True).items():
-        setattr(comment, field, value)
-    commit_or_409(db)
-    db.refresh(comment)
-    return comment
+    comment_id: int,
+    payload: CommentUpdate,
+    session: Session = Depends(get_db),
+) -> CommentRead:
+    return CommentRead.model_validate(comment_service.update_comment(session, comment_id, payload))
 
 
-@router.delete("/{comment_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_comment(comment_id: int, db: Session = Depends(get_db)) -> None:
-    comment = get_object_or_404(db, models.Comment, comment_id, "Comment")
-    db.delete(comment)
-    commit_or_409(db)
+@router.delete("/{comment_id}", status_code=204, response_class=Response)
+def delete_comment(comment_id: int, session: Session = Depends(get_db)) -> Response:
+    comment_service.delete_comment(session, comment_id)
+    return Response(status_code=204)

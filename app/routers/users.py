@@ -1,45 +1,56 @@
-from fastapi import APIRouter, Depends, status
-from sqlalchemy import select
+"""CRUD участников."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
-from app import models, schemas
-from app.database import get_db
-from app.routers.utils import commit_or_409, get_object_or_404
+from app.deps import get_db, page_query
+from app.domain import UserRole
+from app.schemas.common import Page
+from app.schemas.user import UserCreate, UserRead, UserUpdate
+from app.services import users as user_service
 
-router = APIRouter()
-
-
-@router.get("", response_model=list[schemas.UserRead])
-def list_users(db: Session = Depends(get_db)):
-    return db.scalars(select(models.User).order_by(models.User.id)).all()
+router = APIRouter(prefix="/users", tags=["users"])
 
 
-@router.get("/{user_id}", response_model=schemas.UserRead)
-def get_user(user_id: int, db: Session = Depends(get_db)):
-    return get_object_or_404(db, models.User, user_id, "User")
+@router.post("", response_model=UserRead, status_code=201)
+def create_user(payload: UserCreate, session: Session = Depends(get_db)) -> UserRead:
+    return UserRead.model_validate(user_service.create_user(session, payload))
 
 
-@router.post("", response_model=schemas.UserRead, status_code=status.HTTP_201_CREATED)
-def create_user(payload: schemas.UserCreate, db: Session = Depends(get_db)):
-    user = models.User(**payload.model_dump())
-    db.add(user)
-    commit_or_409(db)
-    db.refresh(user)
-    return user
+@router.get("", response_model=Page[UserRead])
+def list_users(
+    session: Session = Depends(get_db),
+    pager: tuple[int, int] = Depends(page_query),
+    role: UserRole | None = None,
+    q: str | None = Query(default=None, max_length=120),
+) -> Page[UserRead]:
+    page, page_size = pager
+    rows, total = user_service.list_users(session, page=page, page_size=page_size, role=role, q=q)
+    return Page(
+        items=[UserRead.model_validate(row) for row in rows],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
 
 
-@router.patch("/{user_id}", response_model=schemas.UserRead)
-def update_user(user_id: int, payload: schemas.UserUpdate, db: Session = Depends(get_db)):
-    user = get_object_or_404(db, models.User, user_id, "User")
-    for field, value in payload.model_dump(exclude_unset=True).items():
-        setattr(user, field, value)
-    commit_or_409(db)
-    db.refresh(user)
-    return user
+@router.get("/{user_id}", response_model=UserRead)
+def get_user(user_id: int, session: Session = Depends(get_db)) -> UserRead:
+    return UserRead.model_validate(user_service.get_user(session, user_id))
 
 
-@router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_user(user_id: int, db: Session = Depends(get_db)) -> None:
-    user = get_object_or_404(db, models.User, user_id, "User")
-    db.delete(user)
-    commit_or_409(db)
+@router.patch("/{user_id}", response_model=UserRead)
+def update_user(
+    user_id: int,
+    payload: UserUpdate,
+    session: Session = Depends(get_db),
+) -> UserRead:
+    return UserRead.model_validate(user_service.update_user(session, user_id, payload))
+
+
+@router.delete("/{user_id}", status_code=204, response_class=Response)
+def delete_user(user_id: int, session: Session = Depends(get_db)) -> Response:
+    user_service.delete_user(session, user_id)
+    return Response(status_code=204)
